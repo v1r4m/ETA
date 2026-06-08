@@ -84,17 +84,43 @@ def create_trip():
 @app.route("/ingest", methods=["GET", "POST"])
 def ingest():
     """Traccar는 ?id=..&lat=..&lon=..&speed=..&timestamp=.. 로 쏜다(GET/POST 둘 다)."""
-    v = request.values
-    device_id = v.get("id") or v.get("device_id")
+    # Traccar/OsmAnd가 쿼리스트링·폼·JSON 중 무엇으로 보내든 위치 파라미터를 모은다.
+    p = request.args.to_dict()
+    if request.form:
+        p.update(request.form.to_dict())
+    if request.is_json:
+        j = request.get_json(silent=True)
+        if isinstance(j, dict):
+            for k, val in j.items():
+                if not isinstance(val, (dict, list)):
+                    p.setdefault(k, val)
+            loc = j.get("location") if isinstance(j.get("location"), dict) else {}
+            coords = loc.get("coords") if isinstance(loc.get("coords"), dict) else {}
+            if coords:
+                p.setdefault("lat", coords.get("latitude"))
+                p.setdefault("lon", coords.get("longitude"))
+                p.setdefault("speed", coords.get("speed"))
+            if loc.get("timestamp"):
+                p.setdefault("timestamp", loc.get("timestamp"))
+
+    # 디버그: 폰이 실제로 무엇을 보내는지 확인 (포맷 확정 후 제거 가능)
+    print(f"[INGEST raw] {request.method} ct={request.content_type} "
+          f"qs={request.query_string.decode()[:150]!r} "
+          f"body={request.get_data(as_text=True)[:200]!r}", flush=True)
+
+    device_id = p.get("id") or p.get("deviceId") or p.get("device_id")
     try:
-        lat, lon = float(v.get("lat")), float(v.get("lon"))
+        lat = float(p.get("lat", p.get("latitude")))
+        lon = float(p.get("lon", p.get("longitude")))
     except (TypeError, ValueError):
         return ("bad coords", 400)
+    ts = p.get("timestamp")
+    speed = float(p.get("speed") or 0)       # Traccar speed 단위는 knots
 
     # 활성 트립 유무와 무관하게 항상 최신 위치 기록 (출발점 산출에 사용).
-    store.update_last_seen(device_id, lat, lon, v.get("timestamp"))
+    store.update_last_seen(device_id, lat, lon, ts)
     print(f"[INGEST] from={request.remote_addr} id={device_id} "
-          f"lat={lat} lon={lon} speed={v.get('speed')}", flush=True)
+          f"lat={lat} lon={lon} speed={speed}", flush=True)
 
     trip = store.active_for_device(device_id) if device_id else None
     if not trip or trip.status != "active":
@@ -102,10 +128,9 @@ def ingest():
               "(출발 페이지에서 '출발'을 눌러 트립을 만들어야 마커가 움직임)", flush=True)
         return ("no active trip", 200)  # 위치는 받았지만 묶을 트립 없음 → 무시
 
-    speed = float(v.get("speed") or 0)       # Traccar speed 단위는 knots
     point = [lat, lon]
     _, remaining, progress = geo.project(trip.polyline, trip.cum, point)
-    trip.latest = {"lat": lat, "lon": lon, "speed": speed, "ts": v.get("timestamp")}
+    trip.latest = {"lat": lat, "lon": lon, "speed": speed, "ts": ts}
     trip.progress = progress
     trip.remaining_distance = remaining
     # 정적 경로 + 한 방 ETA: 남은거리 비율로 baseline ETA 스케일 (추가 API 없음).
