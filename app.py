@@ -28,6 +28,7 @@ store = TripStore()
 
 KAKAO_JS_KEY = os.environ.get("KAKAO_JS_KEY", "")
 DEFAULT_DEVICE_ID = os.environ.get("DEFAULT_DEVICE_ID", "")  # 출발 페이지 기본 기기 ID
+DEFAULT_PERSON = os.environ.get("DEFAULT_PERSON", "")        # 공유 문구 기본 이름(차 별명 등)
 ARRIVE_RADIUS_M = 80  # 목적지 이 반경 안에 들어오면 자동 도착 처리
 
 
@@ -36,7 +37,8 @@ ARRIVE_RADIUS_M = 80  # 목적지 이 반경 안에 들어오면 자동 도착 �
 @app.route("/start")
 def start_page():
     return render_template("start.html", js_key=KAKAO_JS_KEY,
-                           default_device_id=DEFAULT_DEVICE_ID)
+                           default_device_id=DEFAULT_DEVICE_ID,
+                           default_person=DEFAULT_PERSON)
 
 
 @app.route("/devices/<device_id>/location")
@@ -65,6 +67,15 @@ def create_trip():
     polyline, total, duration = kakao.get_route(origin, destination)
     cum = geo.cumulative(polyline)
     trip = store.create(device_id, origin, destination, polyline, cum, total, duration)
+
+    # 출발 위치로 마커를 바로 시드 → 링크 열자마자 출발점에 점이 보인다.
+    # (이후 Traccar ingest가 들어오면 거기서부터 움직임)
+    _, remaining, progress = geo.project(polyline, cum, [origin["lat"], origin["lon"]])
+    trip.latest = {"lat": origin["lat"], "lon": origin["lon"], "speed": 0, "ts": origin.get("ts")}
+    trip.progress = progress
+    trip.remaining_distance = remaining
+    trip.live_eta = duration * (remaining / total) if total else 0
+
     return jsonify({"token": trip.token, "view_url": f"/t/{trip.token}",
                     "state": trip.public_state()})
 
@@ -82,9 +93,13 @@ def ingest():
 
     # 활성 트립 유무와 무관하게 항상 최신 위치 기록 (출발점 산출에 사용).
     store.update_last_seen(device_id, lat, lon, v.get("timestamp"))
+    print(f"[INGEST] from={request.remote_addr} id={device_id} "
+          f"lat={lat} lon={lon} speed={v.get('speed')}", flush=True)
 
     trip = store.active_for_device(device_id) if device_id else None
     if not trip or trip.status != "active":
+        print("[INGEST]   -> last_seen 저장됨, 활성 트립 없음 "
+              "(출발 페이지에서 '출발'을 눌러 트립을 만들어야 마커가 움직임)", flush=True)
         return ("no active trip", 200)  # 위치는 받았지만 묶을 트립 없음 → 무시
 
     speed = float(v.get("speed") or 0)       # Traccar speed 단위는 knots
@@ -101,6 +116,8 @@ def ingest():
         store.end(trip.token, "arrived")
         trip.progress, trip.remaining_distance, trip.live_eta = 1.0, 0, 0
 
+    print(f"[INGEST]   -> trip {trip.token} progress={progress:.1%} "
+          f"remaining={remaining:.0f}m status={trip.status}", flush=True)
     socketio.emit("update", trip.public_state(), room=trip.token)
     return ("ok", 200)
 

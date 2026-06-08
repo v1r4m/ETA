@@ -15,20 +15,38 @@
     .hint { color: #666; font-size: 13px; margin: 4px 0 10px; }
     #result { margin-top: 12px; word-break: break-all; }
     #result a { color: #1b64f2; }
+    .search { display: flex; gap: 8px; margin-bottom: 8px; }
+    .search input { margin-bottom: 0; flex: 1; }
+    .search button { width: auto; padding: 10px 16px; background: #333; }
+    #results { list-style: none; margin: 0 0 8px; padding: 0; max-height: 180px; overflow-y: auto; }
+    #results:empty { display: none; }
+    #results li { padding: 10px; border: 1px solid #eee; border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
+    #results li:hover { background: #f3f6ff; }
+    #results li small { color: #888; }
+    #result textarea { width: 100%; font-size: 15px; padding: 10px; border: 1px solid #ccc;
+      border-radius: 8px; box-sizing: border-box; margin-bottom: 8px; resize: vertical; }
+    #result button { background: #1b9e4b; }
   </style>
 </head>
 <body>
   <div id="map"></div>
   <div class="panel">
-    <p class="hint">지도를 눌러 <b>목적지</b>를 찍으세요. 출발 위치는 아래 기기(Traccar)의 <b>마지막 수신 위치</b>를 씁니다.</p>
+    <p class="hint">목적지를 <b>검색</b>하거나 지도를 <b>눌러</b> 지정하세요. 출발 위치는 아래 기기(Traccar)의 <b>마지막 수신 위치</b>를 씁니다.</p>
+    <div class="search">
+      <input id="q" placeholder="목적지 검색 (예: 강남역, 스타벅스 역삼)">
+      <button id="searchBtn" type="button">검색</button>
+    </div>
+    <ul id="results"></ul>
     <input id="deviceId" placeholder="기기 ID" value="{{ default_device_id }}">
+    <input id="person" placeholder="보내는 사람 이름 (예: 우닝이)" value="{{ default_person }}">
+    <input id="originName" placeholder="출발지 이름 (자동 입력, 수정 가능)">
     <input id="destName" placeholder="목적지 이름 (예: 집)">
     <p class="hint" id="devStatus">기기 위치 확인 중…</p>
     <button id="go" disabled>출발 — 공유 링크 만들기</button>
     <div id="result"></div>
   </div>
 
-  <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}"></script>
+  <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}&libraries=services"></script>
   <script>
     const map = new kakao.maps.Map(document.getElementById("map"), {
       center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5,
@@ -50,7 +68,19 @@
         const loc = await r.json();
         const here = new kakao.maps.LatLng(loc.lat, loc.lon);
         if (originMarker) originMarker.setPosition(here);
-        else { originMarker = new kakao.maps.Marker({ map, position: here, image: ORIGIN_ICON }); map.setCenter(here); }
+        else {
+          originMarker = new kakao.maps.Marker({ map, position: here, image: ORIGIN_ICON });
+          map.setCenter(here);
+          // 첫 위치 확인 시 1회만 출발지 이름 자동 채움
+          if (!originEdited) geocoder.coord2Address(loc.lon, loc.lat, (res, st) => {
+            if (st === kakao.maps.services.Status.OK && res[0] && !originEdited) {
+              const a = res[0];
+              document.getElementById("originName").value =
+                (a.road_address && (a.road_address.building_name || a.road_address.address_name))
+                || a.address.address_name;
+            }
+          });
+        }
         status.textContent = `출발점: 기기 ${id} 위치 확인됨 ✅`;
         deviceReady = true;
       } catch {
@@ -66,13 +96,61 @@
     setInterval(refreshDevice, 4000);
     document.getElementById("deviceId").addEventListener("change", refreshDevice);
 
-    // 클릭으로 목적지 지정
-    kakao.maps.event.addListener(map, "click", e => {
-      const ll = e.latLng;
-      destination = { lat: ll.getLat(), lon: ll.getLng() };
+    // 목적지 지정 공통 함수 (지도 클릭 / 검색 결과 공용)
+    function setDestination(lat, lon, name) {
+      destination = { lat, lon };
+      const ll = new kakao.maps.LatLng(lat, lon);
       if (destMarker) destMarker.setPosition(ll);
       else destMarker = new kakao.maps.Marker({ map, position: ll });
+      map.panTo(ll);
+      if (name) document.getElementById("destName").value = name;
       updateGo();
+    }
+
+    // 클릭으로 목적지 지정
+    kakao.maps.event.addListener(map, "click", e =>
+      setDestination(e.latLng.getLat(), e.latLng.getLng()));
+
+    // 출발지 자동 이름(역지오코딩) — 사용자가 직접 고치면 더 이상 덮어쓰지 않음
+    const geocoder = new kakao.maps.services.Geocoder();
+    let originEdited = false;
+    document.getElementById("originName").addEventListener("input", () => originEdited = true);
+
+    // 도착 예상 시각 = 지금 + ETA(초) → "오후 12시 32분"
+    function fmtArrival(sec) {
+      const d = new Date(Date.now() + sec * 1000);
+      let h = d.getHours();
+      const ampm = h < 12 ? "오전" : "오후";
+      const h12 = ((h + 11) % 12) + 1;
+      return `${ampm} ${h12}시 ${String(d.getMinutes()).padStart(2, "0")}분`;
+    }
+
+    // 키워드 검색 (카카오 장소검색)
+    const places = new kakao.maps.services.Places();
+    function doSearch() {
+      const q = document.getElementById("q").value.trim();
+      const ul = document.getElementById("results");
+      if (!q) { ul.innerHTML = ""; return; }
+      places.keywordSearch(q, (data, status) => {
+        ul.innerHTML = "";
+        if (status !== kakao.maps.services.Status.OK) {
+          ul.innerHTML = "<li>검색 결과가 없어요.</li>"; return;
+        }
+        data.slice(0, 8).forEach(p => {
+          const li = document.createElement("li");
+          li.innerHTML = `<b>${p.place_name}</b><br><small>${p.road_address_name || p.address_name || ""}</small>`;
+          li.addEventListener("click", () => {
+            setDestination(parseFloat(p.y), parseFloat(p.x), p.place_name);  // x=lon, y=lat
+            document.getElementById("q").value = p.place_name;
+            ul.innerHTML = "";
+          });
+          ul.appendChild(li);
+        });
+      });
+    }
+    document.getElementById("searchBtn").addEventListener("click", doSearch);
+    document.getElementById("q").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); doSearch(); }
     });
 
     document.getElementById("go").addEventListener("click", async () => {
@@ -89,9 +167,23 @@
       if (!res.ok) { const e = await res.json(); return alert(e.error || "트립 생성 실패"); }
       const data = await res.json();
       const url = location.origin + data.view_url;
-      document.getElementById("result").innerHTML =
-        `공유 링크: <a href="${url}" target="_blank">${url}</a><br>` +
-        `<small>이 링크를 친구에게 보내고, Traccar Client를 켜서 위치를 흘려보내세요.</small>`;
+      const person = document.getElementById("person").value.trim() || "저";
+      const originName = document.getElementById("originName").value.trim() || "현재 위치";
+      const arrival = fmtArrival(data.state.baseline_eta);
+      const msg = `${originName}에서 ${destination.name}(으)로 ${person}가 출발했어요! ` +
+                  `도착 예상시간은 ${arrival}입니다.\n${url}`;
+
+      const r = document.getElementById("result");
+      r.innerHTML =
+        `<textarea id="shareMsg" rows="4"></textarea>` +
+        `<button id="copyBtn" type="button">메시지 복사</button>` +
+        `<p class="hint">도착 예상시간은 출발 시점 교통상황 기준이에요. 문구는 자유롭게 수정하세요.</p>`;
+      document.getElementById("shareMsg").value = msg;
+      document.getElementById("copyBtn").addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(document.getElementById("shareMsg").value); }
+        catch { document.getElementById("shareMsg").select(); document.execCommand("copy"); }
+        document.getElementById("copyBtn").textContent = "복사됨 ✓";
+      });
     });
   </script>
 </body>
