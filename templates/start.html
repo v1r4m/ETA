@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>ETA — 출발</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, sans-serif; }
+    #map { width: 100%; height: 60vh; }
+    .panel { padding: 12px 14px; }
+    input, button { font-size: 16px; padding: 10px; box-sizing: border-box; }
+    input { width: 100%; margin-bottom: 8px; border: 1px solid #ccc; border-radius: 8px; }
+    button { width: 100%; border: 0; border-radius: 8px; background: #1b64f2; color: #fff; }
+    button:disabled { background: #aaa; }
+    .hint { color: #666; font-size: 13px; margin: 4px 0 10px; }
+    #result { margin-top: 12px; word-break: break-all; }
+    #result a { color: #1b64f2; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div class="panel">
+    <p class="hint">지도를 눌러 <b>목적지</b>를 찍으세요. 출발 위치는 아래 기기(Traccar)의 <b>마지막 수신 위치</b>를 씁니다.</p>
+    <input id="deviceId" placeholder="기기 ID" value="{{ default_device_id }}">
+    <input id="destName" placeholder="목적지 이름 (예: 집)">
+    <p class="hint" id="devStatus">기기 위치 확인 중…</p>
+    <button id="go" disabled>출발 — 공유 링크 만들기</button>
+    <div id="result"></div>
+  </div>
+
+  <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}"></script>
+  <script>
+    const map = new kakao.maps.Map(document.getElementById("map"), {
+      center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5,
+    });
+    let destination = null, destMarker = null, originMarker = null, deviceReady = false;
+
+    const ORIGIN_ICON = new kakao.maps.MarkerImage(
+      "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiI+PGNpcmNsZSBjeD0iOCIgY3k9IjgiIHI9IjYiIGZpbGw9IiMxYjY0ZjIiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+",
+      new kakao.maps.Size(16, 16));
+
+    // 출발점 = 기기(Traccar)의 마지막 수신 위치. 주기적으로 확인.
+    async function refreshDevice() {
+      const id = document.getElementById("deviceId").value.trim();
+      const status = document.getElementById("devStatus");
+      if (!id) { status.textContent = "기기 ID를 입력하세요."; deviceReady = false; updateGo(); return; }
+      try {
+        const r = await fetch(`/devices/${encodeURIComponent(id)}/location`);
+        if (!r.ok) throw new Error();
+        const loc = await r.json();
+        const here = new kakao.maps.LatLng(loc.lat, loc.lon);
+        if (originMarker) originMarker.setPosition(here);
+        else { originMarker = new kakao.maps.Marker({ map, position: here, image: ORIGIN_ICON }); map.setCenter(here); }
+        status.textContent = `출발점: 기기 ${id} 위치 확인됨 ✅`;
+        deviceReady = true;
+      } catch {
+        status.textContent = `기기 ${id} 위치 아직 없음 — Traccar Client를 켜서 위치를 보내세요.`;
+        deviceReady = false;
+      }
+      updateGo();
+    }
+    function updateGo() {
+      document.getElementById("go").disabled = !(deviceReady && destination);
+    }
+    refreshDevice();
+    setInterval(refreshDevice, 4000);
+    document.getElementById("deviceId").addEventListener("change", refreshDevice);
+
+    // 클릭으로 목적지 지정
+    kakao.maps.event.addListener(map, "click", e => {
+      const ll = e.latLng;
+      destination = { lat: ll.getLat(), lon: ll.getLng() };
+      if (destMarker) destMarker.setPosition(ll);
+      else destMarker = new kakao.maps.Marker({ map, position: ll });
+      updateGo();
+    });
+
+    document.getElementById("go").addEventListener("click", async () => {
+      const deviceId = document.getElementById("deviceId").value.trim();
+      if (!deviceId) return alert("기기 ID를 입력하세요.");
+      if (!deviceReady) return alert("기기 위치를 아직 못 받았어요. Traccar로 위치를 먼저 보내세요.");
+      if (!destination) return alert("지도에서 목적지를 찍으세요.");
+      destination.name = document.getElementById("destName").value.trim() || "목적지";
+
+      const res = await fetch("/trips", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_id: deviceId, destination }),
+      });
+      if (!res.ok) { const e = await res.json(); return alert(e.error || "트립 생성 실패"); }
+      const data = await res.json();
+      const url = location.origin + data.view_url;
+      document.getElementById("result").innerHTML =
+        `공유 링크: <a href="${url}" target="_blank">${url}</a><br>` +
+        `<small>이 링크를 친구에게 보내고, Traccar Client를 켜서 위치를 흘려보내세요.</small>`;
+    });
+  </script>
+</body>
+</html>

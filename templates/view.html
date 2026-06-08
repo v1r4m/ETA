@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>ETA — 실시간 위치</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, sans-serif; }
+    #map { width: 100%; height: 100vh; }
+    #hud {
+      position: fixed; left: 12px; right: 12px; bottom: 12px; background: #fff;
+      border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.18); padding: 14px 16px;
+    }
+    #hud .dest { font-weight: 600; font-size: 17px; }
+    #hud .row { display: flex; gap: 18px; margin-top: 6px; color: #333; }
+    #hud .big { font-size: 22px; font-weight: 700; }
+    #hud .label { font-size: 12px; color: #888; }
+    #bar { height: 6px; background: #eee; border-radius: 4px; margin-top: 10px; overflow: hidden; }
+    #bar > i { display: block; height: 100%; width: 0; background: #1b64f2; transition: width .5s; }
+    .arrived .big { color: #1b9e4b; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="hud">
+    <div class="dest" id="dest">…</div>
+    <div class="row">
+      <div><div class="label">남은 거리</div><div class="big" id="dist">—</div></div>
+      <div><div class="label">도착 예정</div><div class="big" id="eta">—</div></div>
+    </div>
+    <div id="bar"><i></i></div>
+  </div>
+
+  <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script>
+    const TOKEN = "{{ token }}";
+    const map = new kakao.maps.Map(document.getElementById("map"), {
+      center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5,
+    });
+    let routeLine = null, destMarker = null, meMarker = null, fitted = false;
+
+    const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
+    const fmtEta = s => {
+      if (s <= 0) return "도착";
+      const min = Math.round(s / 60);
+      return min >= 60 ? `${Math.floor(min/60)}시간 ${min%60}분` : `${min}분`;
+    };
+
+    function render(st) {
+      document.getElementById("dest").textContent = st.destination?.name || "목적지";
+
+      // 경로선 + 목적지 핀 (한 번만)
+      if (!routeLine && st.polyline?.length) {
+        const path = st.polyline.map(p => new kakao.maps.LatLng(p[0], p[1]));
+        routeLine = new kakao.maps.Polyline({ map, path, strokeWeight: 5,
+          strokeColor: "#1b64f2", strokeOpacity: 0.85 });
+        const d = st.destination;
+        destMarker = new kakao.maps.Marker({ map, position: new kakao.maps.LatLng(d.lat, d.lon) });
+      }
+
+      // 내 위치 마커
+      if (st.latest?.lat != null) {
+        const here = new kakao.maps.LatLng(st.latest.lat, st.latest.lon);
+        if (meMarker) meMarker.setPosition(here);
+        else meMarker = new kakao.maps.Marker({ map, position: here, image:
+          new kakao.maps.MarkerImage(
+            "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMiIgaGVpZ2h0PSIyMiI+PGNpcmNsZSBjeD0iMTEiIGN5PSIxMSIgcj0iOCIgZmlsbD0iIzFiNjRmMiIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjMiLz48L3N2Zz4=",
+            new kakao.maps.Size(22, 22), { offset: new kakao.maps.Point(11, 11) }) });
+        map.setCenter(here);
+      }
+
+      // 경로 전체가 한눈에 들어오게 1회 맞춤
+      if (!fitted && routeLine) {
+        const b = new kakao.maps.LatLngBounds();
+        st.polyline.forEach(p => b.extend(new kakao.maps.LatLng(p[0], p[1])));
+        map.setBounds(b); fitted = true;
+      }
+
+      document.getElementById("dist").textContent = fmtDist(st.remaining_distance);
+      document.getElementById("eta").textContent = fmtEta(st.live_eta || st.baseline_eta);
+      document.querySelector("#bar > i").style.width = Math.round(st.progress * 100) + "%";
+      document.getElementById("hud").classList.toggle("arrived", st.status === "arrived");
+    }
+
+    // 초기 스냅샷 → 그다음 소켓으로 라이브
+    fetch(`/trips/${TOKEN}/state`).then(r => r.json()).then(render);
+    const socket = io();
+    socket.on("connect", () => socket.emit("join", { token: TOKEN }));
+    socket.on("update", render);
+  </script>
+</body>
+</html>

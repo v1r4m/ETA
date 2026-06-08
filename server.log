@@ -1,0 +1,76 @@
+Werkzeug appears to be used in a production deployment. Consider switching to a production web server instead.
+ * Serving Flask app 'app'
+ * Debug mode: on
+[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://172.20.46.150:5000
+[33mPress CTRL+C to quit[0m
+ * Restarting with stat
+Werkzeug appears to be used in a production deployment. Consider switching to a production web server instead.
+ * Debugger is active!
+ * Debugger PIN: 685-415-884
+127.0.0.1 - - [08/Jun/2026 14:43:43] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:43:43] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:43:47] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:43:51] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:43:55] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:43:59] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:01] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:01] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:02] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:02] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:06] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:10] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:14] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:18] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:22] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
+127.0.0.1 - - [08/Jun/2026 14:44:22] "[31m[1mPOST /trips HTTP/1.1[0m" 409 -
+127.0.0.1 - - [08/Jun/2026 14:44:22] "GET /ingest?id=70714812&lat=37.5663&lon=126.9779&speed=0&timestamp=1700000000 HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:22] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:23] "POST /trips HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:27] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:31] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:35] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:39] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:43] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:47] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:51] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:55] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:44:59] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:03] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:07] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:11] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:15] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:19] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:41] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:41] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:41] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:42] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:42] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:46] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:50] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:54] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:58] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:45:59] "POST /trips HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:01] "GET /t/nW2BJmcWcbjH HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:01] "GET /trips/nW2BJmcWcbjH/state HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:01] "GET /socket.io/?EIO=4&transport=polling&t=Pwbn3jS HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:01] "POST /socket.io/?EIO=4&transport=polling&t=Pwbn3je&sid=IbpyWoLme7uNHm_sAAAA HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:01] "GET /socket.io/?EIO=4&transport=polling&t=Pwbn3jf&sid=IbpyWoLme7uNHm_sAAAA HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:02] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:06] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:10] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:14] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:18] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:22] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:26] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:30] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:34] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:38] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:42] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:46] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:50] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:54] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:46:58] "GET /devices/70714812/location HTTP/1.1" 200 -
+127.0.0.1 - - [08/Jun/2026 14:47:59] "GET /devices/70714812/location HTTP/1.1" 200 -
