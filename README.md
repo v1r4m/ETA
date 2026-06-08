@@ -33,6 +33,19 @@ python app.py             # 단일 프로세스로! (인메모리 상태 + 소�
 ```
 
 > 키가 없어도 돌아간다: Directions는 직선 폴백, 지도는 키 필요(카카오 디벨로퍼스 JS 키 발급 + 플랫폼>Web에 `http://localhost:5000` 등록).
+>
+> 로컬 개발에서 자동 리로더를 켜려면 `FLASK_DEBUG=1 python app.py`.
+
+### Docker
+
+```bash
+cp .env.example .env      # 키 채우기 (이미지엔 안 굽고 런타임에 주입)
+docker compose up --build
+```
+
+- `docker-compose.yml`이 `.env`를 주입하고 `5000:5000`을 매핑.
+- **단일 컨테이너로만** 띄울 것 — 인메모리 상태 + WebSocket이라 replicas/멀티워커는 상태가 갈라진다.
+- compose 없이: `docker build -t eta . && docker run --rm -p 5000:5000 --env-file .env eta`
 
 ## 쓰는 법
 

@@ -1,0 +1,10 @@
+services:
+  eta:
+    build: .
+    image: eta
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env          # KAKAO_REST_KEY / KAKAO_JS_KEY / DEFAULT_* 주입 (이미지엔 안 굽힘)
+    restart: unless-stopped
+    # 인메모리 상태 + 소켓 → 단일 컨테이너로만 (replicas 늘리지 말 것)
