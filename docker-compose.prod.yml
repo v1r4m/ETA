@@ -1,0 +1,28 @@
+# 프로덕션(EC2): Caddy(자동 HTTPS) → eta 컨테이너.
+# 사용: docker compose -f docker-compose.prod.yml up -d --build
+services:
+  eta:
+    build: .
+    image: eta
+    env_file:
+      - .env
+    restart: unless-stopped
+    expose:
+      - "5000"          # 호스트에 직접 노출 안 함 — Caddy만 내부망으로 접근
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS}   # .env에서 주입 (도메인 또는 *.sslip.io)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data               # 발급받은 인증서 보존
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

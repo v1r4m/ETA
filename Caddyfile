@@ -1,0 +1,6 @@
+# Caddy가 Let's Encrypt로 HTTPS 인증서를 자동 발급/갱신하고,
+# WebSocket(Socket.IO)도 그대로 프록시한다(별도 설정 불필요).
+# SITE_ADDRESS = 도메인(eta.example.com) 또는 무도메인 시 eta.<EC2공인IP>.sslip.io
+{$SITE_ADDRESS} {
+	reverse_proxy eta:5000
+}

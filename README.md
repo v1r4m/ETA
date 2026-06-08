@@ -47,6 +47,21 @@ docker compose up --build
 - **단일 컨테이너로만** 띄울 것 — 인메모리 상태 + WebSocket이라 replicas/멀티워커는 상태가 갈라진다.
 - compose 없이: `docker build -t eta . && docker run --rm -p 5000:5000 --env-file .env eta`
 
+### EC2 배포 (HTTPS)
+
+`docker-compose.prod.yml`이 **Caddy(자동 HTTPS) → eta 컨테이너**로 띄운다. WebSocket도 그대로 프록시됨.
+
+1. **EC2**: Ubuntu 24.04, t3.micro+. **Elastic IP** 할당(IP 고정 → 카카오 도메인 등록 안정). 보안그룹 인바운드: `22`(내 IP), `80`, `443`.
+2. **Docker 설치**: `curl -fsSL https://get.docker.com | sh`
+3. **코드 + .env**: `git clone` 후 `.env` 작성. `SITE_ADDRESS` 설정:
+   - 도메인 있으면: A레코드를 Elastic IP로 → `SITE_ADDRESS=eta.example.com`
+   - 없으면: `SITE_ADDRESS=eta.<공인IP>.sslip.io` (sslip.io가 IP를 호스트명으로 매핑)
+4. **카카오 디벨로퍼스** > 앱 > 플랫폼 > Web에 `https://<SITE_ADDRESS>` 도메인 추가(JS 키 검증용). REST 키는 도메인 제한 없음.
+5. **기동**: `docker compose -f docker-compose.prod.yml up -d --build`
+6. **폰 Traccar**: Server URL을 `https://<SITE_ADDRESS>/ingest` 로 → 이제 셀룰러로 어디서든 전송됨(같은 와이파이 불필요).
+
+> 보안: ingest는 인증이 없어 기기 ID만 알면 가짜 위치 주입 가능 — 개인용은 무방하나, 공개하려면 ingest에 공유 시크릿 토큰을 더하는 게 좋다.
+
 ## 쓰는 법
 
 1. 폰에서 **Traccar Client** 설치 → 서버 주소를 `http://<내PC>:5000/ingest`, 기기 ID 임의 지정, 서비스 ON.
