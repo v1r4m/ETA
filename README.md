@@ -8,6 +8,12 @@ https://eta.viram.dev/t/_2jOwkXDPv9w
 ```
 카카오택시 위치공유처럼 내가 출발할 때의 경로+도착시간(ETA)+내 현재위치를 단순URL 하나로 공유가능한 서비스
 
+## setup
+```
+docker compose -f docker-compose.prod.yml up -d --build eta
+
+```
+
 ## Tech Stack
 * KakaoMap API
 * Traccar Client
