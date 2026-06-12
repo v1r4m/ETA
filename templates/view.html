@@ -39,32 +39,55 @@
       center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5,
     });
     let routeLine = null, destMarker = null, meMarker = null, fitted = false;
-    let animReq = null, lastUpdateAt = null, animDur = 1200;  // 보간 상태
+    let animReq = null, lastUpdateAt = null, animDur = 1500;
+    let routePts = [], routeCum = [], routeTotal = 0, displayedCovered = 0;  // 경로 기반 보간 상태
 
     const ME_ICON = new kakao.maps.MarkerImage(
       "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMiIgaGVpZ2h0PSIyMiI+PGNpcmNsZSBjeD0iMTEiIGN5PSIxMSIgcj0iOCIgZmlsbD0iIzFiNjRmMiIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjMiLz48L3N2Zz4=",
       new kakao.maps.Size(22, 22), { offset: new kakao.maps.Point(11, 11) });
 
-    // 이전 위치 → 새 위치로 보간 이동 (easeInOutQuad).
-    function moveMarker(target) {
+    // 경로 폴리라인의 누적거리(JS) — 마커를 '도로 위'로 따라 움직이게.
+    function hav(a, b) {
+      const R = 6371000, r = Math.PI / 180;
+      const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+    function buildRoute(poly) {
+      routePts = poly;
+      routeCum = [0];
+      for (let i = 1; i < poly.length; i++) routeCum[i] = routeCum[i - 1] + hav(poly[i - 1], poly[i]);
+      routeTotal = routeCum[routeCum.length - 1];
+    }
+    // 경로 시작점에서 d미터 지점의 좌표
+    function pointAt(d) {
+      if (d <= 0) return new kakao.maps.LatLng(routePts[0][0], routePts[0][1]);
+      if (d >= routeTotal) { const p = routePts[routePts.length - 1]; return new kakao.maps.LatLng(p[0], p[1]); }
+      let lo = 0, hi = routeCum.length - 1;
+      while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (routeCum[m] <= d) lo = m; else hi = m; }
+      const t = (d - routeCum[lo]) / ((routeCum[hi] - routeCum[lo]) || 1);
+      const a = routePts[lo], b = routePts[hi];
+      return new kakao.maps.LatLng(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    }
+    // 현재 covered → target covered 까지 도로를 따라 미끄러뜨림 (easeInOutQuad)
+    function moveAlong(target) {
       if (!meMarker) {
-        meMarker = new kakao.maps.Marker({ map, position: target, image: ME_ICON });
-        map.setCenter(target);
-        return;
+        const pos = pointAt(target);
+        meMarker = new kakao.maps.Marker({ map, position: pos, image: ME_ICON });
+        displayedCovered = target; map.setCenter(pos); return;
       }
-      const s = meMarker.getPosition();
-      const sLat = s.getLat(), sLon = s.getLng();
-      const tLat = target.getLat(), tLon = target.getLng();
-      if (sLat === tLat && sLon === tLon) return;
+      const start = displayedCovered;
+      if (Math.abs(target - start) < 1) return;
       if (animReq) cancelAnimationFrame(animReq);
-      map.panTo(target);                 // 지도 중심도 부드럽게 따라감
-      const t0 = performance.now();
-      const dur = animDur;
+      map.panTo(pointAt(target));          // 지도는 목표점으로 한 번만 부드럽게
+      const t0 = performance.now(), dur = animDur;
       (function step(now) {
         const k = Math.min(1, (now - t0) / dur);
-        const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;  // easeInOutQuad
-        meMarker.setPosition(new kakao.maps.LatLng(sLat + (tLat - sLat) * e, sLon + (tLon - sLon) * e));
+        const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        displayedCovered = start + (target - start) * e;
+        meMarker.setPosition(pointAt(displayedCovered));
         if (k < 1) animReq = requestAnimationFrame(step);
+        else displayedCovered = target;
       })(t0);
     }
 
@@ -83,17 +106,18 @@
         const path = st.polyline.map(p => new kakao.maps.LatLng(p[0], p[1]));
         routeLine = new kakao.maps.Polyline({ map, path, strokeWeight: 5,
           strokeColor: "#1b64f2", strokeOpacity: 0.85 });
+        buildRoute(st.polyline);   // 보간용 누적거리 계산
         const d = st.destination;
         destMarker = new kakao.maps.Marker({ map, position: new kakao.maps.LatLng(d.lat, d.lon) });
       }
 
-      // 내 위치 마커 (보간 이동)
-      if (st.latest?.lat != null) {
-        // 전송 간격을 측정해 애니메이션 길이를 맞춤 (0.5~5초, 약간 짧게 잡아 끊김 방지)
+      // 내 위치 마커 (경로 위 보간 이동)
+      if (st.latest?.lat != null && routeTotal > 0) {
+        // 전송 간격을 측정해 애니메이션 길이를 맞춤 → 띄엄띄엄 와도 그동안 도로를 따라 미끄러짐
         const now = performance.now();
-        if (lastUpdateAt) animDur = Math.max(500, Math.min(5000, (now - lastUpdateAt) * 0.9));
+        if (lastUpdateAt) animDur = Math.max(800, Math.min(8000, (now - lastUpdateAt) * 0.95));
         lastUpdateAt = now;
-        moveMarker(new kakao.maps.LatLng(st.latest.lat, st.latest.lon));
+        moveAlong(Math.max(0, st.total_distance - st.remaining_distance));
       }
 
       // 경로 전체가 한눈에 들어오게 1회 맞춤
