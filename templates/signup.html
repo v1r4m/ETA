@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>ETA — 회원가입</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, sans-serif; background: #f4f6fb;
+      display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+    form { background: #fff; padding: 28px 24px; border-radius: 16px; width: 320px;
+      box-shadow: 0 6px 24px rgba(0,0,0,.12); box-sizing: border-box; }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    p.sub { color: #777; font-size: 13px; margin: 0 0 18px; }
+    input { width: 100%; font-size: 16px; padding: 12px; box-sizing: border-box;
+      border: 1px solid #ccc; border-radius: 10px; margin-bottom: 12px; }
+    button { width: 100%; font-size: 16px; padding: 12px; border: 0; border-radius: 10px;
+      background: #1b64f2; color: #fff; font-weight: 600; }
+    .err { color: #d63031; font-size: 13px; margin: 0 0 12px; }
+    .alt { text-align: center; font-size: 14px; color: #666; margin: 14px 0 0; }
+    .alt a { color: #1b64f2; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <form method="post" action="{{ url_for('signup') }}">
+    <h1>ETA 회원가입</h1>
+    <p class="sub">아이디 3자 이상, 비밀번호 6자 이상.</p>
+    {% if error %}<p class="err">{{ error }}</p>{% endif %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input type="text" name="username" placeholder="아이디" value="{{ username }}"
+           autocomplete="username" autocapitalize="off" autofocus required>
+    <input type="password" name="password" placeholder="비밀번호 (6자 이상)"
+           autocomplete="new-password" required>
+    <button type="submit">가입하고 시작</button>
+    <p class="alt">이미 계정이 있나요? <a href="{{ url_for('login', next=next) }}">로그인</a></p>
+  </form>
+</body>
+</html>

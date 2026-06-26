@@ -26,6 +26,17 @@
     #result textarea { width: 100%; font-size: 15px; padding: 10px; border: 1px solid #ccc;
       border-radius: 8px; box-sizing: border-box; margin-bottom: 8px; resize: vertical; }
     #result button { background: #1b9e4b; }
+    select { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #ccc;
+      border-radius: 8px; margin-bottom: 8px; box-sizing: border-box; background: #fff; }
+    .lbl { font-size: 13px; color: #555; display: block; margin-bottom: 4px; }
+    details { margin-bottom: 10px; }
+    summary { cursor: pointer; color: #1b64f2; font-size: 14px; margin: 4px 0 8px; }
+    #deviceList { list-style: none; padding: 0; margin: 0 0 8px; }
+    #deviceList li { display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; padding: 8px 10px; border: 1px solid #eee; border-radius: 8px;
+      margin-bottom: 6px; font-size: 14px; }
+    #deviceList .del { width: auto; padding: 6px 10px; background: #eee; color: #c0392b; font-size: 13px; }
+    #deviceList:empty { display: none; }
   </style>
 </head>
 <body>
@@ -37,13 +48,27 @@
       <button id="searchBtn" type="button">검색</button>
     </div>
     <ul id="results"></ul>
-    <input id="deviceId" placeholder="기기 ID" value="{{ default_device_id }}">
+    <label class="lbl" for="deviceId">출발 기기 (Traccar)</label>
+    <select id="deviceId">
+      {% for d in devices %}<option value="{{ d.device_id }}">{{ d.label or d.device_id }}</option>{% endfor %}
+    </select>
+    <details id="devManage">
+      <summary>기기 추가 / 관리</summary>
+      <ul id="deviceList"></ul>
+      <div class="search">
+        <input id="newDeviceId" placeholder="Traccar device_id">
+        <input id="newLabel" placeholder="별명(선택)" style="flex:0 0 100px;">
+        <button id="addDeviceBtn" type="button">추가</button>
+      </div>
+      <p class="hint">Traccar Client의 <b>기기 식별자</b>를 등록하세요. 한 기기는 한 계정만 가질 수 있어요.</p>
+    </details>
     <input id="person" placeholder="보내는 사람 이름 (예: 우닝이)" value="{{ default_person }}">
     <input id="originName" placeholder="출발지 이름 (자동 입력, 수정 가능)">
     <input id="destName" placeholder="목적지 이름 (예: 집)">
     <p class="hint" id="devStatus">기기 위치 확인 중…</p>
     <button id="go" disabled>출발 — 공유 링크 만들기</button>
     <div id="result"></div>
+    <p class="hint" style="text-align:right; margin-top:14px;"><a href="/logout" style="color:#888;">로그아웃</a></p>
   </div>
 
   <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}&libraries=services"></script>
@@ -61,9 +86,10 @@
     async function refreshDevice() {
       const id = document.getElementById("deviceId").value.trim();
       const status = document.getElementById("devStatus");
-      if (!id) { status.textContent = "기기 ID를 입력하세요."; deviceReady = false; updateGo(); return; }
+      if (!id) { status.textContent = "‘기기 추가 / 관리’에서 Traccar 기기를 먼저 등록하세요."; deviceReady = false; updateGo(); return; }
       try {
         const r = await fetch(`/devices/${encodeURIComponent(id)}/location`);
+        if (r.status === 401) { location.href = "/login"; return; }  // 세션 만료 → 재로그인
         if (!r.ok) throw new Error();
         const loc = await r.json();
         const here = new kakao.maps.LatLng(loc.lat, loc.lon);
@@ -92,7 +118,57 @@
     function updateGo() {
       document.getElementById("go").disabled = !(deviceReady && destination);
     }
-    refreshDevice();
+
+    // ---- 내 기기 목록 관리 (서버 DB의 devices) ----
+    let devices = {{ devices|tojson }};
+    function renderDevices() {
+      const sel = document.getElementById("deviceId");
+      const prev = sel.value;
+      sel.innerHTML = devices.map(d =>
+        `<option value="${d.device_id}">${d.label || d.device_id}</option>`).join("");
+      if (devices.some(d => d.device_id === prev)) sel.value = prev;
+      const list = document.getElementById("deviceList");
+      list.innerHTML = devices.map(d =>
+        `<li><span>${d.label ? d.label + " — " : ""}${d.device_id}</span>` +
+        `<button type="button" class="del" data-id="${d.device_id}">삭제</button></li>`).join("");
+      list.querySelectorAll(".del").forEach(b =>
+        b.addEventListener("click", () => removeDevice(b.dataset.id)));
+      if (!devices.length) {
+        document.getElementById("devStatus").textContent =
+          "등록된 기기가 없어요. ‘기기 추가 / 관리’에서 Traccar device_id를 등록하세요.";
+        document.getElementById("devManage").open = true;
+        deviceReady = false; updateGo();
+      } else {
+        refreshDevice();
+      }
+    }
+    async function addDevice() {
+      const id = document.getElementById("newDeviceId").value.trim();
+      const label = document.getElementById("newLabel").value.trim();
+      if (!id) return;
+      const r = await fetch("/devices", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_id: id, label }),
+      });
+      if (r.status === 401) { location.href = "/login"; return; }
+      const data = await r.json();
+      if (!r.ok) return alert(data.error || "기기 추가 실패");
+      devices = data.devices;
+      document.getElementById("newDeviceId").value = "";
+      document.getElementById("newLabel").value = "";
+      renderDevices();
+    }
+    async function removeDevice(id) {
+      if (!confirm(`기기 ${id} 등록을 해제할까요?`)) return;
+      const r = await fetch(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (r.status === 401) { location.href = "/login"; return; }
+      const data = await r.json();
+      devices = data.devices;
+      renderDevices();
+    }
+    document.getElementById("addDeviceBtn").addEventListener("click", addDevice);
+
+    renderDevices();
     setInterval(refreshDevice, 4000);
     document.getElementById("deviceId").addEventListener("change", refreshDevice);
 
@@ -164,6 +240,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ device_id: deviceId, destination }),
       });
+      if (res.status === 401) { location.href = "/login"; return; }  // 세션 만료 → 재로그인
       if (!res.ok) { const e = await res.json(); return alert(e.error || "트립 생성 실패"); }
       const data = await res.json();
       const url = location.origin + data.view_url;

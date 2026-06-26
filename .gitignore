@@ -3,3 +3,7 @@
 venv/
 __pycache__/
 *.pyc
+# SQLite DB (계정/기기) + WAL 파일
+*.db
+*.db-wal
+*.db-shm

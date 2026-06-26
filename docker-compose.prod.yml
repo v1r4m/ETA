@@ -6,9 +6,13 @@ services:
     image: eta
     env_file:
       - .env
+    environment:
+      - DB_PATH=/data/eta.db   # SQLite(계정/기기) — 볼륨에 영속
     restart: unless-stopped
     expose:
       - "5000"          # 호스트에 직접 노출 안 함 — Caddy만 내부망으로 접근
+    volumes:
+      - eta_data:/data         # 재배포해도 계정/기기 보존
 
   caddy:
     image: caddy:2
@@ -26,3 +30,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  eta_data:

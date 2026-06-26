@@ -6,5 +6,12 @@ services:
       - "5000:5000"
     env_file:
       - .env          # KAKAO_REST_KEY / KAKAO_JS_KEY / DEFAULT_* 주입 (이미지엔 안 굽힘)
+    environment:
+      - DB_PATH=/data/eta.db   # SQLite(계정/기기) — 볼륨에 영속
     restart: unless-stopped
+    volumes:
+      - eta_data:/data
     # 인메모리 상태 + 소켓 → 단일 컨테이너로만 (replicas 늘리지 말 것)
+
+volumes:
+  eta_data:

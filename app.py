@@ -10,11 +10,15 @@
 """
 import os
 import time
+from datetime import timedelta
+from functools import wraps
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import (Flask, jsonify, redirect, render_template, request,
+                   session, url_for)
 from flask_socketio import SocketIO, join_room
 
+import db
 import geo
 import kakao
 from trips import TripStore
@@ -23,13 +27,43 @@ load_dotenv()
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "change-me")
+app.permanent_session_lifetime = timedelta(days=365)  # 로그인 세션 유지 기간
 # threading 모드 + simple-websocket = eventlet 없이 진짜 WebSocket.
 socketio = SocketIO(app, async_mode="threading", cors_allowed_origins="*")
 store = TripStore()
+db.init_db()
 
 KAKAO_JS_KEY = os.environ.get("KAKAO_JS_KEY", "")
-DEFAULT_DEVICE_ID = os.environ.get("DEFAULT_DEVICE_ID", "")  # 출발 페이지 기본 기기 ID
-DEFAULT_PERSON = os.environ.get("DEFAULT_PERSON", "")        # 공유 문구 기본 이름(차 별명 등)
+DEFAULT_PERSON = os.environ.get("DEFAULT_PERSON", "")  # 공유 문구 기본 이름(차 별명 등)
+
+
+# ---- 계정 인증: 본인 위치/트립 생성 화면을 아무나 못 보게 ----------------------
+#   /signup 가입 → /login 로그인 → 서버 세션(쿠키, 1년)에 uid 저장. 기기별로 한 번씩.
+#   공유 링크 /t/<token> 와 Traccar /ingest 는 보호 대상 아님(토큰/기기가 게이트).
+def current_uid():
+    return session.get("uid")
+
+
+def login_required(view):
+    """페이지용 — 미로그인 시 /login 으로 리다이렉트."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not current_uid():
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def login_required_api(view):
+    """fetch(JSON)용 — 미로그인 시 401."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not current_uid():
+            return jsonify({"error": "login required"}), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
 ARRIVE_RADIUS_M = 80       # 목적지 이 반경 안에 들어오면 즉시 도착 처리
 ARRIVE_NEAR_M = 200        # 이 반경 안에서 ARRIVE_DWELL_S 이상 정차하면 도착(핀 부정확 대비)
 ARRIVE_DWELL_S = 600       # 도착 판정용 정차 지속 시간(10분 — 신호/정체 오인 방지)
@@ -49,18 +83,108 @@ def _progress(trip, remaining):
     return max(trip.progress, min(1.0, max(0.0, p)))
 
 
-# ---- 운전자: 출발 페이지 + 트립 생성 ---------------------------------------
+# ---- 회원가입 / 로그인 / 로그아웃 --------------------------------------------
+def _safe_next(value):
+    """오픈 리다이렉트 방지 — 내부 경로(/...)만 허용."""
+    if value and value.startswith("/") and not value.startswith("//"):
+        return value
+    return url_for("start_page")
+
+
+def _login(uid, nxt):
+    session.permanent = True
+    session["uid"] = uid
+    return redirect(nxt)
+
+
+@app.route("/signup", methods=["GET", "POST"])
+def signup():
+    nxt = _safe_next(request.values.get("next"))
+    if current_uid():
+        return redirect(nxt)
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        if len(username) < 3 or len(password) < 6:
+            return render_template("signup.html", error="아이디 3자·비밀번호 6자 이상이어야 해요.",
+                                   next=nxt, username=username), 400
+        try:
+            uid = db.create_user(username, password)
+        except db.UsernameTaken:
+            return render_template("signup.html", error="이미 쓰이는 아이디예요.",
+                                   next=nxt, username=username), 409
+        return _login(uid, nxt)
+    return render_template("signup.html", error=None, next=nxt, username="")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    nxt = _safe_next(request.values.get("next"))
+    if current_uid():
+        return redirect(nxt)
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        uid = db.verify_user(username, password)
+        if uid:
+            return _login(uid, nxt)
+        return render_template("login.html", error="아이디 또는 비밀번호가 틀렸어요.",
+                               next=nxt, username=username), 401
+    return render_template("login.html", error=None, next=nxt, username="")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---- 운전자: 출발 페이지 + 기기 관리 + 트립 생성 ---------------------------
 @app.route("/")
 @app.route("/start")
+@login_required
 def start_page():
     return render_template("start.html", js_key=KAKAO_JS_KEY,
-                           default_device_id=DEFAULT_DEVICE_ID,
-                           default_person=DEFAULT_PERSON)
+                           default_person=DEFAULT_PERSON,
+                           devices=db.list_devices(current_uid()))
+
+
+@app.get("/devices")
+@login_required_api
+def devices_list():
+    """내 계정에 등록된 기기 목록."""
+    return jsonify({"devices": db.list_devices(current_uid())})
+
+
+@app.post("/devices")
+@login_required_api
+def devices_add():
+    """내 계정에 Traccar device_id 등록. body(JSON): device_id, label?."""
+    data = request.get_json(force=True)
+    device_id = (data.get("device_id") or "").strip()
+    label = (data.get("label") or "").strip()
+    if not device_id:
+        return jsonify({"error": "device_id required"}), 400
+    try:
+        db.add_device(current_uid(), device_id, label)
+    except db.DeviceTaken:
+        return jsonify({"error": "이미 등록된 기기 ID예요(다른 계정 포함)."}), 409
+    return jsonify({"devices": db.list_devices(current_uid())}), 201
+
+
+@app.delete("/devices/<device_id>")
+@login_required_api
+def devices_remove(device_id):
+    db.remove_device(current_uid(), device_id)
+    return jsonify({"devices": db.list_devices(current_uid())})
 
 
 @app.route("/devices/<device_id>/location")
+@login_required_api
 def device_location(device_id):
     """기기의 마지막 수신 위치 — 출발 페이지가 지도 중심/출발점 확인용으로 사용."""
+    if not db.user_owns_device(current_uid(), device_id):
+        return jsonify({"error": "not your device"}), 403
     loc = store.last_seen(device_id)
     if not loc:
         return jsonify({"error": "no location yet"}), 404
@@ -68,6 +192,7 @@ def device_location(device_id):
 
 
 @app.post("/trips")
+@login_required_api
 def create_trip():
     """body(JSON): device_id, destination{lat,lon,name}.
     origin은 받지 않는다 — 해당 기기가 마지막으로 보낸 위치를 출발점으로 쓴다."""
@@ -76,6 +201,8 @@ def create_trip():
     destination = data["destination"]
     if not device_id:
         return jsonify({"error": "device_id required"}), 400
+    if not db.user_owns_device(current_uid(), device_id):
+        return jsonify({"error": "not your device"}), 403
 
     origin = store.last_seen(device_id)
     if not origin:
