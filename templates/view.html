@@ -19,6 +19,11 @@
     #bar { height: 6px; background: #eee; border-radius: 4px; margin-top: 10px; overflow: hidden; }
     #bar > i { display: block; height: 100%; width: 0; background: #1b64f2; transition: width .5s; }
     .arrived .big { color: #1b9e4b; }
+    #banner { display: none; margin-top: 8px; font-weight: 600; font-size: 15px; }
+    #hud.arrived #banner, #hud.ended #banner { display: block; }
+    #hud.arrived #banner { color: #1b9e4b; }
+    #hud.ended #banner { color: #888; }
+    #hud.ended #bar > i { background: #bbb; }
   </style>
 </head>
 <body>
@@ -30,6 +35,7 @@
       <div><div class="label">도착 예정</div><div class="big" id="eta">—</div></div>
     </div>
     <div id="bar"><i></i></div>
+    <div id="banner"></div>
   </div>
 
   <script src="//dapi.kakao.com/v2/maps/sdk.js?appkey={{ js_key }}"></script>
@@ -149,9 +155,18 @@
       }
 
       document.getElementById("dist").textContent = fmtDist(st.remaining_distance);
-      document.getElementById("eta").textContent = fmtEta(st.live_eta || st.baseline_eta);
+      document.getElementById("eta").textContent =
+        st.status === "ended" ? "—" : fmtEta(st.live_eta || st.baseline_eta);
       document.querySelector("#bar > i").style.width = Math.round(st.progress * 100) + "%";
-      document.getElementById("hud").classList.toggle("arrived", st.status === "arrived");
+
+      const hud = document.getElementById("hud");
+      hud.classList.toggle("arrived", st.status === "arrived");
+      hud.classList.toggle("ended", st.status === "ended");
+      document.getElementById("banner").textContent =
+        st.status === "arrived" ? "도착했어요 🎉"
+        : st.status === "ended" ? "주행이 종료되었습니다"
+        : st.status === "expired" ? "공유가 만료되었습니다"
+        : "";
     }
 
     // 초기 스냅샷 → 그다음 소켓으로 라이브

@@ -37,6 +37,12 @@
       margin-bottom: 6px; font-size: 14px; }
     #deviceList .del { width: auto; padding: 6px 10px; background: #eee; color: #c0392b; font-size: 13px; }
     #deviceList:empty { display: none; }
+    #activeTrips { margin-top: 10px; }
+    #activeTrips:empty { display: none; }
+    .trip-row { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 10px; border: 1px solid #eee; border-radius: 8px; margin-bottom: 6px; font-size: 14px; }
+    .trip-row a { color: #1b64f2; text-decoration: none; margin-right: 8px; }
+    .endBtn { width: auto; padding: 6px 12px; background: #c0392b; color: #fff; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -68,6 +74,7 @@
     <p class="hint" id="devStatus">기기 위치 확인 중…</p>
     <button id="go" disabled>출발 — 공유 링크 만들기</button>
     <div id="result"></div>
+    <div id="activeTrips"></div>
     <p class="hint" style="text-align:right; margin-top:14px;"><a href="/logout" style="color:#888;">로그아웃</a></p>
   </div>
 
@@ -168,8 +175,32 @@
     }
     document.getElementById("addDeviceBtn").addEventListener("click", addDevice);
 
+    // ---- 진행 중인 공유(활성 트립) + 주행 종료 ----
+    async function loadActiveTrips() {
+      const r = await fetch("/trips/active");
+      if (r.status === 401) { location.href = "/login"; return; }
+      const data = await r.json();
+      const box = document.getElementById("activeTrips");
+      if (!data.trips || !data.trips.length) { box.innerHTML = ""; return; }
+      box.innerHTML = `<p class="lbl">진행 중인 공유</p>` + data.trips.map(t =>
+        `<div class="trip-row"><span>${(t.destination && t.destination.name) || "목적지"}</span>` +
+        `<span><a href="${t.view_url}" target="_blank">보기</a>` +
+        `<button type="button" class="endBtn" data-token="${t.token}">주행 종료</button></span></div>`).join("");
+      box.querySelectorAll(".endBtn").forEach(b =>
+        b.addEventListener("click", () => endTrip(b.dataset.token)));
+    }
+    async function endTrip(token) {
+      if (!confirm("이 주행 공유를 종료할까요? (카카오 재탐색 호출도 멈춥니다)")) return;
+      const r = await fetch(`/trips/${encodeURIComponent(token)}/end`, { method: "POST" });
+      if (r.status === 401) { location.href = "/login"; return; }
+      if (!r.ok) { const e = await r.json(); return alert(e.error || "종료 실패"); }
+      loadActiveTrips();
+    }
+
     renderDevices();
+    loadActiveTrips();
     setInterval(refreshDevice, 4000);
+    setInterval(loadActiveTrips, 10000);  // 자동 종료(도착/정차)도 반영
     document.getElementById("deviceId").addEventListener("change", refreshDevice);
 
     // 목적지 지정 공통 함수 (지도 클릭 / 검색 결과 공용)
@@ -256,6 +287,7 @@
         `<button id="copyBtn" type="button">메시지 복사</button>` +
         `<p class="hint">도착 예상시간은 출발 시점 교통상황 기준이에요. 문구는 자유롭게 수정하세요.</p>`;
       document.getElementById("shareMsg").value = msg;
+      loadActiveTrips();  // 방금 만든 트립이 '진행 중인 공유'에 바로 뜨도록
       document.getElementById("copyBtn").addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(document.getElementById("shareMsg").value); }
         catch { document.getElementById("shareMsg").select(); document.execCommand("copy"); }

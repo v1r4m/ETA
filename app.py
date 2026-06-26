@@ -224,6 +224,34 @@ def create_trip():
                     "state": trip.public_state()})
 
 
+@app.get("/trips/active")
+@login_required_api
+def active_trips():
+    """내 기기들의 현재 진행 중인 트립 목록 — 출발 페이지의 '주행 종료'용."""
+    out = []
+    for d in db.list_devices(current_uid()):
+        trip = store.active_for_device(d["device_id"])
+        if trip and trip.status == "active":
+            out.append({"token": trip.token, "view_url": f"/t/{trip.token}",
+                        "destination": trip.destination, "device_id": trip.device_id})
+    return jsonify({"trips": out})
+
+
+@app.post("/trips/<token>/end")
+@login_required_api
+def end_trip(token):
+    """운전자가 수동으로 주행 종료 → 활성 트립 폐기 → 카카오 재탐색 호출 중단."""
+    trip = store.get(token)
+    if not trip:
+        return jsonify({"error": "not found"}), 404
+    if not db.user_owns_device(current_uid(), trip.device_id):
+        return jsonify({"error": "not your trip"}), 403
+    store.end(token, "ended")
+    trip.live_eta = 0
+    socketio.emit("update", trip.public_state(), room=token)  # 수신자 화면에도 반영
+    return jsonify({"ok": True})
+
+
 # ---- 위치 수신: Traccar Client(OsmAnd 프로토콜) ----------------------------
 @app.route("/ingest", methods=["GET", "POST"])
 def ingest():
