@@ -9,6 +9,7 @@
   python app.py
 """
 import os
+import time
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
@@ -29,7 +30,23 @@ store = TripStore()
 KAKAO_JS_KEY = os.environ.get("KAKAO_JS_KEY", "")
 DEFAULT_DEVICE_ID = os.environ.get("DEFAULT_DEVICE_ID", "")  # 출발 페이지 기본 기기 ID
 DEFAULT_PERSON = os.environ.get("DEFAULT_PERSON", "")        # 공유 문구 기본 이름(차 별명 등)
-ARRIVE_RADIUS_M = 80  # 목적지 이 반경 안에 들어오면 자동 도착 처리
+ARRIVE_RADIUS_M = 80       # 목적지 이 반경 안에 들어오면 즉시 도착 처리
+ARRIVE_NEAR_M = 200        # 이 반경 안에서 ARRIVE_DWELL_S 이상 정차하면 도착(핀 부정확 대비)
+ARRIVE_DWELL_S = 600       # 도착 판정용 정차 지속 시간(10분 — 신호/정체 오인 방지)
+PARKED_TIMEOUT_S = 600     # 목적지와 무관하게 이만큼 정차하면 트립 종료(10분, 잘못된 핀 → 무한 재탐색 방어)
+REROUTE_STOP_S = 120       # 이만큼 정차하면 재탐색 호출은 멈춤(멈춰 있으면 경로 안 변함 → 요청 절약)
+MOVING_KNOTS = 2.0         # 속도(노트)가 이보다 낮으면 정차로 간주 (≈ 3.7km/h)
+REROUTE_INTERVAL_S = 90    # 이 시간마다 한 번 경로/ETA 재탐색(교통 반영 갱신)
+OFFROUTE_M = 60            # 경로에서 이만큼 벗어나면 주기와 무관하게 즉시 재탐색
+REROUTE_MIN_DEST_M = 300   # 목적지 이 반경 안에선 재탐색 안 함(곧 도착 → 무의미)
+
+
+def _progress(trip, remaining):
+    """진행률 = 1 - 남은거리/원래총거리. 분모를 full_distance로 고정해서
+    재탐색으로 polyline이 짧아져도 바가 뒤로 안 튀게 한다(단조 증가 보장)."""
+    full = trip.full_distance or trip.total_distance
+    p = 1.0 - remaining / full if full else 0.0
+    return max(trip.progress, min(1.0, max(0.0, p)))
 
 
 # ---- 운전자: 출발 페이지 + 트립 생성 ---------------------------------------
@@ -64,16 +81,16 @@ def create_trip():
     if not origin:
         return jsonify({"error": "기기 위치를 아직 못 받았어요. Traccar Client로 위치를 한 번 보낸 뒤 다시 시도하세요."}), 409
 
-    polyline, total, duration = kakao.get_route(origin, destination)
+    polyline, total, duration, _src = kakao.get_route(origin, destination)
     cum = geo.cumulative(polyline)
     trip = store.create(device_id, origin, destination, polyline, cum, total, duration)
 
     # 출발 위치로 마커를 바로 시드 → 링크 열자마자 출발점에 점이 보인다.
     # (이후 Traccar ingest가 들어오면 거기서부터 움직임)
-    _, remaining, progress = geo.project(polyline, cum, [origin["lat"], origin["lon"]])
+    _, remaining, _, _ = geo.project(polyline, cum, [origin["lat"], origin["lon"]])
     trip.latest = {"lat": origin["lat"], "lon": origin["lon"], "speed": 0, "ts": origin.get("ts")}
-    trip.progress = progress
     trip.remaining_distance = remaining
+    trip.progress = _progress(trip, remaining)
     trip.live_eta = duration * (remaining / total) if total else 0
 
     return jsonify({"token": trip.token, "view_url": f"/t/{trip.token}",
@@ -129,20 +146,57 @@ def ingest():
         return ("no active trip", 200)  # 위치는 받았지만 묶을 트립 없음 → 무시
 
     point = [lat, lon]
-    _, remaining, progress = geo.project(trip.polyline, trip.cum, point)
+    dest_pt = [trip.destination["lat"], trip.destination["lon"]]
+    _, remaining, _, lateral = geo.project(trip.polyline, trip.cum, point)
+    now = time.time()
+    dist_to_dest = geo.haversine(point, dest_pt)
+
+    # 정차 추적: 느려지면 시작 시각 기록, 다시 움직이면 리셋. (도착 판정 + 재탐색 억제용)
+    if speed < MOVING_KNOTS:
+        trip.slow_since = trip.slow_since or now
+    else:
+        trip.slow_since = 0.0
+    stopped_for = (now - trip.slow_since) if trip.slow_since else 0.0
+
+    # 주기적(90초)으로, 또는 경로를 크게 벗어났을 때 경로/ETA를 다시 받는다.
+    # 단, 목적지 근처(곧 도착)거나 오래 정차(멈춰 있으면 경로 안 변함)면 호출 아낀다.
+    if (dist_to_dest > REROUTE_MIN_DEST_M and stopped_for < REROUTE_STOP_S
+            and (lateral > OFFROUTE_M or now - trip.last_reroute_at > REROUTE_INTERVAL_S)):
+        new_poly, new_total, new_dur, src = kakao.get_route({"lat": lat, "lon": lon}, trip.destination)
+        trip.last_reroute_at = now  # 성공/실패 무관하게 throttle (실패해도 90초 뒤 재시도)
+        # 'kakao' 실제 경로일 때만 교체 — 직선 폴백으로 진짜 경로를 덮지 않게.
+        if src == "kakao" and len(new_poly) >= 2:
+            trip.polyline = new_poly
+            trip.cum = geo.cumulative(new_poly)
+            trip.total_distance = new_total   # 현재 leg(현위치→목적지) 길이
+            trip.baseline_eta = new_dur       # 교통 반영 새 ETA
+            _, remaining, _, lateral = geo.project(new_poly, trip.cum, point)
+            print(f"[REROUTE] trip {trip.token} -> {len(new_poly)}pts "
+                  f"total={new_total:.0f}m eta={new_dur:.0f}s offroute={lateral:.0f}m", flush=True)
+
     trip.latest = {"lat": lat, "lon": lon, "speed": speed, "ts": ts}
-    trip.progress = progress
     trip.remaining_distance = remaining
-    # 정적 경로 + 한 방 ETA: 남은거리 비율로 baseline ETA 스케일 (추가 API 없음).
+    trip.progress = _progress(trip, remaining)
+    # 남은거리 비율로 현재 leg ETA 스케일.
     trip.live_eta = trip.baseline_eta * (remaining / trip.total_distance) if trip.total_distance else 0
 
-    # 목적지 근접 → 자동 도착 + 링크 폐기.
-    if geo.haversine(point, [trip.destination["lat"], trip.destination["lon"]]) < ARRIVE_RADIUS_M:
+    # 도착/종료 인식 → 링크 폐기. 이후 ingest는 '활성 트립 없음'으로 즉시 반환되어 재탐색/요청이 멈춘다.
+    #   1) 80m 이내             → 즉시 도착
+    #   2) 200m 이내 + 10분 정차 → 도착 (목적지 핀이 살짝 어긋나도 잡음)
+    #   3) 어디서든 10분 정차    → 종료 (잘못된 핀으로 인한 무한 재탐색 방어)
+    arrived = (dist_to_dest < ARRIVE_RADIUS_M
+               or (dist_to_dest < ARRIVE_NEAR_M and stopped_for >= ARRIVE_DWELL_S))
+    parked = stopped_for >= PARKED_TIMEOUT_S
+    if arrived:
         store.end(trip.token, "arrived")
         trip.progress, trip.remaining_distance, trip.live_eta = 1.0, 0, 0
+    elif parked:
+        store.end(trip.token, "ended")
+        trip.live_eta = 0
+        print(f"[INGEST]   -> trip {trip.token} {stopped_for:.0f}s 정차 → 종료(요청 중단)", flush=True)
 
-    print(f"[INGEST]   -> trip {trip.token} progress={progress:.1%} "
-          f"remaining={remaining:.0f}m status={trip.status}", flush=True)
+    print(f"[INGEST]   -> trip {trip.token} progress={trip.progress:.1%} "
+          f"remaining={remaining:.0f}m stopped={stopped_for:.0f}s status={trip.status}", flush=True)
     socketio.emit("update", trip.public_state(), room=trip.token)
     return ("ok", 200)
 

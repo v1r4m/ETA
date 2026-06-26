@@ -29,3 +29,8 @@ Werkzeug appears to be used in a production deployment. Consider switching to a 
 127.0.0.1 - - [08/Jun/2026 15:19:27] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
 127.0.0.1 - - [08/Jun/2026 15:19:31] "[33mGET /devices/70714812/location HTTP/1.1[0m" 404 -
 127.0.0.1 - - [08/Jun/2026 15:19:32] "GET /socket.io/?EIO=4&transport=websocket&sid=1cA9wDduEy9-uCzjAAAA HTTP/1.1" 200 -
+ * Detected change in '/Users/ad1225/Documents/viram/ETA/app.py', reloading
+ * Restarting with stat
+Werkzeug appears to be used in a production deployment. Consider switching to a production web server instead.
+/opt/homebrew/Cellar/python@3.14/3.14.0_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/multiprocessing/resource_tracker.py:297: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown: {'/mp-avt868l9'}
+  warnings.warn(

@@ -29,6 +29,9 @@ class Trip:
     progress: float = 0.0
     remaining_distance: float = 0.0
     live_eta: float = 0.0             # 남은거리 비례로 baseline_eta 스케일
+    full_distance: float = 0.0        # 진행률 분모(원래 총거리, 고정 — 재탐색해도 안 바뀜)
+    last_reroute_at: float = 0.0      # 마지막 재탐색 시각(throttle용)
+    slow_since: float = 0.0           # 저속(정차) 시작 시각 — 0이면 현재 이동 중. 도착 판정·재탐색 억제에 사용
 
     def public_state(self):
         """수신자에게 보낼 스냅샷(소켓/폴링 공용)."""
@@ -69,6 +72,8 @@ class TripStore:
             token=token, device_id=device_id, origin=origin, destination=destination,
             polyline=polyline, cum=cum, total_distance=total_distance,
             baseline_eta=baseline_eta, created_at=now, expires_at=now + DEFAULT_TTL,
+            full_distance=total_distance,  # 진행률 분모 고정
+            last_reroute_at=now,           # 생성 직후 90초간은 재탐색 안 함
         )
         with self._lock:
             self._by_token[token] = trip

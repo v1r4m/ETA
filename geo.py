@@ -37,12 +37,13 @@ def _to_local_m(origin, p):
 def project(polyline, cum, point):
     """point([lat,lon])를 폴리라인에 투영.
 
-    반환: (covered_m, remaining_m, progress_ratio).
+    반환: (covered_m, remaining_m, progress_ratio, lateral_m).
     각 선분에 평면 투영해 점-경로 최단거리가 되는 지점을 찾고, 거기까지의
-    누적거리를 covered로 본다.
+    누적거리를 covered로 본다. lateral은 점이 경로에서 벗어난 수직거리(m) —
+    경로 이탈(재탐색 트리거) 판단에 쓴다.
     """
     if len(polyline) < 2:
-        return 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0
     total = cum[-1]
     best_d2 = float("inf")
     best_covered = 0.0
@@ -65,4 +66,5 @@ def project(polyline, cum, point):
             best_covered = cum[i] + t * seg_len
     remaining = max(0.0, total - best_covered)
     progress = best_covered / total if total > 0 else 0.0
-    return best_covered, remaining, progress
+    lateral = math.sqrt(best_d2) if best_d2 != float("inf") else 0.0
+    return best_covered, remaining, progress, lateral

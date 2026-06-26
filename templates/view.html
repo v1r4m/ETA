@@ -10,6 +10,7 @@
     #hud {
       position: fixed; left: 12px; right: 12px; bottom: 12px; background: #fff;
       border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.18); padding: 14px 16px;
+      z-index: 100;  /* 카카오 지도 줌 시 덧그려지는 타일 레이어 위에 항상 고정 (안 그러면 줌할 때 깜빡임) */
     }
     #hud .dest { font-weight: 600; font-size: 17px; }
     #hud .row { display: flex; gap: 18px; margin-top: 6px; color: #333; }
@@ -41,6 +42,13 @@
     let routeLine = null, destMarker = null, meMarker = null, fitted = false;
     let animReq = null, lastUpdateAt = null, animDur = 1500;
     let routePts = [], routeCum = [], routeTotal = 0, displayedCovered = 0;  // 경로 기반 보간 상태
+    let routeSig = null;  // 현재 그려진 경로 식별자 — 바뀌면(재탐색) 다시 그린다
+
+    // 경로 동일성 판단용 시그니처(점 개수 + 양 끝점). 서버가 재탐색하면 이게 바뀜.
+    function sigOf(poly) {
+      const a = poly[0], b = poly[poly.length - 1];
+      return poly.length + ":" + a[0] + "," + a[1] + ":" + b[0] + "," + b[1];
+    }
 
     const ME_ICON = new kakao.maps.MarkerImage(
       "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMiIgaGVpZ2h0PSIyMiI+PGNpcmNsZSBjeD0iMTEiIGN5PSIxMSIgcj0iOCIgZmlsbD0iIzFiNjRmMiIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjMiLz48L3N2Zz4=",
@@ -101,14 +109,27 @@
     function render(st) {
       document.getElementById("dest").textContent = st.destination?.name || "목적지";
 
-      // 경로선 + 목적지 핀 (한 번만)
-      if (!routeLine && st.polyline?.length) {
-        const path = st.polyline.map(p => new kakao.maps.LatLng(p[0], p[1]));
-        routeLine = new kakao.maps.Polyline({ map, path, strokeWeight: 5,
-          strokeColor: "#1b64f2", strokeOpacity: 0.85 });
-        buildRoute(st.polyline);   // 보간용 누적거리 계산
-        const d = st.destination;
-        destMarker = new kakao.maps.Marker({ map, position: new kakao.maps.LatLng(d.lat, d.lon) });
+      // 경로선 + 목적지 핀. 최초엔 그리고, 서버가 재탐색해 polyline이 바뀌면 다시 그린다.
+      if (st.polyline?.length) {
+        const sig = sigOf(st.polyline);
+        if (sig !== routeSig) {
+          routeSig = sig;
+          if (routeLine) routeLine.setMap(null);
+          const path = st.polyline.map(p => new kakao.maps.LatLng(p[0], p[1]));
+          routeLine = new kakao.maps.Polyline({ map, path, strokeWeight: 5,
+            strokeColor: "#1b64f2", strokeOpacity: 0.85 });
+          buildRoute(st.polyline);   // 보간용 누적거리(좌표계) 재계산
+          if (!destMarker) {         // 목적지는 안 바뀜 — 한 번만
+            const d = st.destination;
+            destMarker = new kakao.maps.Marker({ map, position: new kakao.maps.LatLng(d.lat, d.lon) });
+          }
+          // 경로 좌표계가 바뀌었으니 마커를 새 경로 위 현재지점으로 즉시 재배치(애니메이션 X).
+          if (meMarker) {
+            if (animReq) { cancelAnimationFrame(animReq); animReq = null; }
+            displayedCovered = Math.max(0, st.total_distance - st.remaining_distance);
+            meMarker.setPosition(pointAt(displayedCovered));
+          }
+        }
       }
 
       // 내 위치 마커 (경로 위 보간 이동)
