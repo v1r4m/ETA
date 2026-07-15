@@ -191,6 +191,24 @@ def device_location(device_id):
     return jsonify(loc)
 
 
+@app.get("/search")
+@login_required_api
+def search():
+    """목적지 검색 프록시 — 앱이 Kakao REST 키 없이 장소를 검색하게 한다.
+    쿼리: q(필수 검색어), lat/lon(선택 — 현재 위치 근처 결과 우선)."""
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify({"places": []})
+    focus = None
+    lat, lon = request.args.get("lat"), request.args.get("lon")
+    if lat and lon:
+        try:
+            focus = {"lat": float(lat), "lon": float(lon)}
+        except ValueError:
+            focus = None
+    return jsonify({"places": kakao.search_places(q, focus)})
+
+
 @app.post("/trips")
 @login_required_api
 def create_trip():

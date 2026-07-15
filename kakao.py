@@ -10,6 +10,7 @@ import os
 import requests
 
 DIRECTIONS_URL = "https://apis-navi.kakaomobility.com/v1/directions"
+LOCAL_SEARCH_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 
 
 def _straight_line(origin, destination):
@@ -18,6 +19,43 @@ def _straight_line(origin, destination):
     dist = haversine(poly[0], poly[1])
     duration = dist / (40 * 1000 / 3600)  # 평균 40km/h 가정
     return poly, dist, duration, "straight"
+
+
+def search_places(query, focus=None, size=10):
+    """카카오 로컬 키워드 검색 → 목적지 후보 리스트.
+
+    앱이 Kakao REST 키를 직접 들고 있지 않도록 서버가 대신 검색해준다.
+    반환: [{name, lat, lon, address}, ...]. REST 키가 없거나 실패하면 빈 리스트.
+    focus(선택): {"lat":..,"lon":..} 를 주면 그 지점 근처 결과에 가중치를 준다.
+    """
+    key = os.environ.get("KAKAO_REST_KEY", "")
+    if not key or not query:
+        return []
+    params = {"query": query, "size": max(1, min(int(size), 15))}
+    if focus and focus.get("lat") is not None and focus.get("lon") is not None:
+        params["x"] = focus["lon"]   # 카카오는 x=경도, y=위도
+        params["y"] = focus["lat"]
+    headers = {"Authorization": f"KakaoAK {key}"}
+    try:
+        r = requests.get(LOCAL_SEARCH_URL, params=params, headers=headers, timeout=5)
+        r.raise_for_status()
+        docs = r.json().get("documents", [])
+    except (requests.RequestException, ValueError):
+        return []
+    out = []
+    for d in docs:
+        try:
+            lat = float(d["y"])   # 카카오 응답도 x=경도, y=위도
+            lon = float(d["x"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append({
+            "name": d.get("place_name", ""),
+            "lat": lat,
+            "lon": lon,
+            "address": d.get("road_address_name") or d.get("address_name") or "",
+        })
+    return out
 
 
 def get_route(origin, destination):
