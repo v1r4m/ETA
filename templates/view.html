@@ -6,7 +6,7 @@
   <title>ETA — 실시간 위치</title>
   <style>
     body { margin: 0; font-family: -apple-system, sans-serif; }
-    #map { width: 100%; height: 100vh; }
+    #map { width: 100%; height: 100vh; height: 100dvh; }  /* dvh: 모바일 주소창 높이 변화 반영 */
     #hud {
       position: fixed; left: 12px; right: 12px; bottom: 12px; background: #fff;
       border-radius: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.18); padding: 14px 16px;
@@ -45,6 +45,9 @@
     const map = new kakao.maps.Map(document.getElementById("map"), {
       center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5,
     });
+    // 카카오맵은 컨테이너 크기 변화를 스스로 감지 못함 — 모바일 주소창 접힘/회전 시 알려줘야
+    // 경로선·마커가 옛 크기 기준으로 잘려 안 보이다가 지도를 움직여야 나타나는 현상이 사라진다.
+    new ResizeObserver(() => map.relayout()).observe(document.getElementById("map"));
     let routeLine = null, destMarker = null, meMarker = null, fitted = false;
     let animReq = null, lastUpdateAt = null, animDur = 1500;
     let routePts = [], routeCum = [], routeTotal = 0, displayedCovered = 0;  // 경로 기반 보간 상태
@@ -151,6 +154,7 @@
       if (!fitted && routeLine) {
         const b = new kakao.maps.LatLngBounds();
         st.polyline.forEach(p => b.extend(new kakao.maps.LatLng(p[0], p[1])));
+        map.relayout();   // 그 사이 컨테이너 크기가 바뀌었을 수 있으니 맞춤 전에 크기 재계산
         map.setBounds(b); fitted = true;
       }
 
