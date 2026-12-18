@@ -219,12 +219,21 @@ def create_trip():
     destination = data["destination"]
     if not device_id:
         return jsonify({"error": "device_id required"}), 400
-    if not db.user_owns_device(current_uid(), device_id):
-        return jsonify({"error": "not your device"}), 403
+
+    # 아직 아무 계정에도 없는 기기면 이 계정에 자동 등록한다(앱의 익명 세션용).
+    # 다른 계정이 이미 등록한 기기면 등록이 실패하고, 아래 확인에서 거절된다.
+    uid = current_uid()
+    if not db.user_owns_device(uid, device_id):
+        try:
+            db.add_device(uid, device_id, f"Device-{device_id[:6]}")
+        except db.DeviceTaken:
+            pass
+        if not db.user_owns_device(uid, device_id):
+            return jsonify({"error": "not your device"}), 403
 
     origin = store.last_seen(device_id)
     if not origin:
-        return jsonify({"error": "기기 위치를 아직 못 받았어요. Traccar Client로 위치를 한 번 보낸 뒤 다시 시도하세요."}), 409
+        return jsonify({"error": "기기 위치 정보를 수신 중입니다. 잠시 후 다시 시도해 주세요."}), 409
 
     polyline, total, duration, _src = kakao.get_route(origin, destination)
     cum = geo.cumulative(polyline)
@@ -375,6 +384,16 @@ def ingest():
 
 
 # ---- 수신자: 보기 페이지 + 상태 폴백 + 소켓 ---------------------------------
+@app.get("/privacy")
+def privacy_page():
+    return render_template("privacy.html", title="개인정보 처리방침")
+
+
+@app.get("/support")
+def support_page():
+    return render_template("support.html", title="지원")
+
+
 @app.route("/t/<token>")
 def view_page(token):
     trip = store.get(token)

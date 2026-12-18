@@ -1,4 +1,6 @@
 .env
+check_keys.env
+check_keys.py
 .venv/
 venv/
 __pycache__/
